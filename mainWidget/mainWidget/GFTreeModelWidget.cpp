@@ -683,7 +683,7 @@ void GFTreeModelWidget::contextMenuEvent(QContextMenuEvent *event)
 						// 更新显示
 						auto occView = importModelWidget->GetOccView();
 						Handle(AIS_InteractiveContext) context = occView->getContext();
-						context->EraseAll(true);
+						//context->EraseAll(true);
 
 						Handle(AIS_Shape) modelPresentation = new AIS_Shape(info.shape);
 						context->SetDisplayMode(modelPresentation, AIS_Shaded, true);

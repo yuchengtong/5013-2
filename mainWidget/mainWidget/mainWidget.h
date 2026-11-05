@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QTimer>
 #include <QPushButton>
+#include <QShowEvent>
 
 #include <Windows.h>
 #include <functional>
@@ -49,6 +50,13 @@ private:
 
 	// 辅助函数
 	ULONGLONG fileTimeToULL(const FILETIME& ft);
+
+protected:
+	void showEvent(QShowEvent* event) override;
+
+private:
+	void loadOvenModel();
+	bool m_ovenLoaded = false;
 
 private:
 	// 由 setupUi 创建的 UI 元素

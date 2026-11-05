@@ -24,6 +24,7 @@
 #include <QDebug>
 #include <QMenuBar>
 #include <QToolBar>
+#include <QShowEvent>
 #include "xlsxdocument.h"
 
 #include <AIS_Shape.hxx>
@@ -754,6 +755,7 @@ void mainWidget::handleModelImport()
 				context->SetDisplayMode(modelPresentation, AIS_Shaded, true);
 				context->SetColor(modelPresentation, Quantity_Color(0.0, 1.0, 1.0, Quantity_TOC_RGB), true);
 				context->Display(modelPresentation, false);
+				m_importModelWid->RedisplayOven();
 				occView->fitAll();
 
 				// 更新属性窗口
@@ -970,4 +972,23 @@ ULONGLONG mainWidget::fileTimeToULL(const FILETIME& ft)
 	ul.LowPart = ft.dwLowDateTime;
 	ul.HighPart = ft.dwHighDateTime;
 	return ul.QuadPart;
+}
+
+void mainWidget::showEvent(QShowEvent* event)
+{
+	QMainWindow::showEvent(event);
+
+	if (m_ovenLoaded)
+		return;
+	m_ovenLoaded = true;
+
+	// Delay until OccView finished first layout
+	QTimer::singleShot(0, this, &mainWidget::loadOvenModel);
+}
+
+void mainWidget::loadOvenModel()
+{
+	if (!m_importModelWid)
+		return;
+	m_importModelWid->LoadOvenModel();
 }

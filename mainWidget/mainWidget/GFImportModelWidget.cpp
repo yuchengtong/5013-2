@@ -24,6 +24,10 @@
 #include <QLabel>
 #include <QTabWidget>
 #include <QGridLayout>
+#include <QDir>
+#include <QFileInfo>
+#include <QCoreApplication>
+#include <QTimer>
 
 #include <V3d_View.hxx>
 #include <V3d_TypeOfOrientation.hxx>
@@ -292,6 +296,106 @@ void GFImportModelWidget::initConnections()
 		this, &GFImportModelWidget::onTreeItemClicked);
 }
 
+void GFImportModelWidget::LoadOvenModel()
+{
+	if (!m_OccView)
+		return;
+
+	if (m_OccView->getContext().IsNull())
+	{
+		QTimer::singleShot(50, this, [this]() { LoadOvenModel(); });
+		return;
+	}
+
+	const QString rel = QStringLiteral("src/OVER1.stp");
+	const QString appDir = QCoreApplication::applicationDirPath();
+	QStringList candidates;
+	candidates << QDir::current().filePath(rel);
+	candidates << QDir(appDir).filePath(rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../../mainWidget/mainWidget/") + rel);
+
+	QString stepPath;
+	for (const QString& p : candidates) {
+		if (QFileInfo::exists(p)) {
+			stepPath = QFileInfo(p).absoluteFilePath();
+			break;
+		}
+	}
+
+	if (stepPath.isEmpty()) {
+		if (m_LogWidget)
+			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp not found"), false);
+		return;
+	}
+
+	STEPControl_Reader reader;
+	QByteArray utf8Bytes = stepPath.toUtf8();
+	if (reader.ReadFile(utf8Bytes.constData()) != IFSelect_RetDone) {
+		if (m_LogWidget)
+			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp read failed"), false);
+		return;
+	}
+	if (reader.TransferRoots() <= 0) {
+		if (m_LogWidget)
+			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp transfer failed"), false);
+		return;
+	}
+
+	m_ovenShape = reader.OneShape();
+	if (m_ovenShape.IsNull()) {
+		if (m_LogWidget)
+			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp shape is empty"), false);
+		return;
+	}
+
+	Handle(AIS_InteractiveContext) context = m_OccView->getContext();
+	if (!m_ovenPresentation.IsNull())
+		context->Remove(m_ovenPresentation, Standard_False);
+
+	m_ovenPresentation = new AIS_Shape(m_ovenShape);
+	m_ovenPresentation->SetDisplayMode(AIS_Shaded);
+	// Warm steel gray — distinct from product cyan
+	m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
+	m_ovenPresentation->SetTransparency(0.6);
+	context->Display(m_ovenPresentation, Standard_True);
+	m_OccView->fitAll();
+
+	if (m_LogWidget)
+		m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp loaded"), true);
+}
+
+void GFImportModelWidget::RedisplayOven()
+{
+	if (!m_OccView || m_ovenShape.IsNull())
+		return;
+
+	Handle(AIS_InteractiveContext) context = m_OccView->getContext();
+	if (context.IsNull())
+		return;
+
+	if (m_ovenPresentation.IsNull())
+	{
+		m_ovenPresentation = new AIS_Shape(m_ovenShape);
+		m_ovenPresentation->SetDisplayMode(AIS_Shaded);
+		m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
+		m_ovenPresentation->SetTransparency(0.6);
+	}
+	else
+	{
+		// Ensure style survives EraseAll / Redisplay
+		m_ovenPresentation->SetDisplayMode(AIS_Shaded);
+		m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
+		m_ovenPresentation->SetTransparency(0.6);
+	}
+
+	context->Display(m_ovenPresentation, Standard_True);
+}
+
 // ============================================================
 // 显示模型形状（提取的公共函数）
 // ============================================================
@@ -310,6 +414,7 @@ void GFImportModelWidget::displayModelShape(OccView* occView)
 	context->SetDisplayMode(modelPresentation, AIS_Shaded, true);
 	context->SetColor(modelPresentation, Quantity_Color(0.0, 1.0, 1.0, Quantity_TOC_RGB), true);
 	context->Display(modelPresentation, false);
+	RedisplayOven();
 	occView->fitAll();
 }
 

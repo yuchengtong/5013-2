@@ -2,6 +2,8 @@
 #include <QWidget>
 #include <QStackedWidget>
 #include <QTabWidget>
+#include <AIS_Shape.hxx>
+#include <TopoDS_Shape.hxx>
 #include "QCustomPlot/qcustomplot.h"
 
 #include "GFTreeModelWidget.h"
@@ -72,6 +74,13 @@ public:
 	InForwardTimeVacuumWid* GetInForwardTimeVacuumWid() const { return m_InForwardTimeVacuumWid; }
 	InForwardMassTimeWid* GetInForwardMassTimeWid()const {return m_InForwardMassTimeWid;}
 
+	// Load src/OVER1.stp at startup (transparency 0.6)
+	void LoadOvenModel();
+	// Re-display oven after EraseAll (e.g. model import)
+	void RedisplayOven();
+	const TopoDS_Shape& GetOvenShape() const { return m_ovenShape; }
+	Handle(AIS_Shape) GetOvenPresentation() const { return m_ovenPresentation; }
+
 private slots:
 	void onTreeItemClicked(const QString& itemData);
 
@@ -92,6 +101,8 @@ private:
 
 private:
 	OccView* m_OccView = nullptr;
+	TopoDS_Shape m_ovenShape;
+	Handle(AIS_Shape) m_ovenPresentation;
 	QFrame* m_plotFrame = nullptr;
 	GFLogWidget* m_LogWidget = nullptr;
 	QStackedWidget* m_PropertyStackWidget = nullptr;
