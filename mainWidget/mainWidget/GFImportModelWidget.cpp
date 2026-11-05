@@ -296,6 +296,21 @@ void GFImportModelWidget::initConnections()
 		this, &GFImportModelWidget::onTreeItemClicked);
 }
 
+static void ApplyOvenAppearance(const Handle(AIS_Shape)& presentation)
+{
+	presentation->SetDisplayMode(AIS_Shaded);
+	presentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
+	presentation->SetTransparency(0.75);
+}
+
+static void ShowOven(const Handle(AIS_InteractiveContext)& context, const Handle(AIS_Shape)& presentation, const Standard_Boolean updateViewer)
+{
+	ApplyOvenAppearance(presentation);
+	// Selection mode -1 displays the oven without making it selectable or highlighted.
+	context->Display(presentation, AIS_Shaded, -1, updateViewer);
+	context->Deactivate(presentation);
+}
+
 void GFImportModelWidget::LoadOvenModel()
 {
 	if (!m_OccView)
@@ -307,7 +322,7 @@ void GFImportModelWidget::LoadOvenModel()
 		return;
 	}
 
-	const QString rel = QStringLiteral("src/OVER1.stp");
+	const QString rel = QStringLiteral("src/Oven.stp");
 	const QString appDir = QCoreApplication::applicationDirPath();
 	QStringList candidates;
 	candidates << QDir::current().filePath(rel);
@@ -329,7 +344,7 @@ void GFImportModelWidget::LoadOvenModel()
 
 	if (stepPath.isEmpty()) {
 		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp not found"), false);
+			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp not found"), false);
 		return;
 	}
 
@@ -337,19 +352,19 @@ void GFImportModelWidget::LoadOvenModel()
 	QByteArray utf8Bytes = stepPath.toUtf8();
 	if (reader.ReadFile(utf8Bytes.constData()) != IFSelect_RetDone) {
 		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp read failed"), false);
+			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp read failed"), false);
 		return;
 	}
 	if (reader.TransferRoots() <= 0) {
 		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp transfer failed"), false);
+			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp transfer failed"), false);
 		return;
 	}
 
 	m_ovenShape = reader.OneShape();
 	if (m_ovenShape.IsNull()) {
 		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp shape is empty"), false);
+			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp shape is empty"), false);
 		return;
 	}
 
@@ -358,15 +373,11 @@ void GFImportModelWidget::LoadOvenModel()
 		context->Remove(m_ovenPresentation, Standard_False);
 
 	m_ovenPresentation = new AIS_Shape(m_ovenShape);
-	m_ovenPresentation->SetDisplayMode(AIS_Shaded);
-	// Warm steel gray — distinct from product cyan
-	m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
-	m_ovenPresentation->SetTransparency(0.6);
-	context->Display(m_ovenPresentation, Standard_True);
+	ShowOven(context, m_ovenPresentation, Standard_True);
 	m_OccView->fitAll();
 
 	if (m_LogWidget)
-		m_LogWidget->PrintInfo(QStringLiteral("OVER1.stp loaded"), true);
+		m_LogWidget->PrintInfo(QStringLiteral("Oven.stp loaded"), true);
 }
 
 void GFImportModelWidget::RedisplayOven()
@@ -379,21 +390,8 @@ void GFImportModelWidget::RedisplayOven()
 		return;
 
 	if (m_ovenPresentation.IsNull())
-	{
 		m_ovenPresentation = new AIS_Shape(m_ovenShape);
-		m_ovenPresentation->SetDisplayMode(AIS_Shaded);
-		m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
-		m_ovenPresentation->SetTransparency(0.6);
-	}
-	else
-	{
-		// Ensure style survives EraseAll / Redisplay
-		m_ovenPresentation->SetDisplayMode(AIS_Shaded);
-		m_ovenPresentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
-		m_ovenPresentation->SetTransparency(0.6);
-	}
-
-	context->Display(m_ovenPresentation, Standard_True);
+	ShowOven(context, m_ovenPresentation, Standard_True);
 }
 
 // ============================================================

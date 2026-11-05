@@ -74,7 +74,7 @@ public:
 	InForwardTimeVacuumWid* GetInForwardTimeVacuumWid() const { return m_InForwardTimeVacuumWid; }
 	InForwardMassTimeWid* GetInForwardMassTimeWid()const {return m_InForwardMassTimeWid;}
 
-	// Load src/OVER1.stp at startup (transparency 0.6)
+	// Load src/Oven.stp at startup (transparency 0.75)
 	void LoadOvenModel();
 	// Re-display oven after EraseAll (e.g. model import)
 	void RedisplayOven();

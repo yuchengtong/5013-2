@@ -533,10 +533,10 @@ void PreForwardDesignPropertyWidget::preForwardCalculate()
 			APISetNodeValue::SetPreForwardDesignResult(occView, nodeValues, frameIndex - 1);
 
 			auto preForwardPropertyInfo2 = ins->GetPreForwardPropertyInfo();
-			//double temperature = preForwardPropertyInfo2.x.at(frameIndex - 1);
-			//double time = preForwardPropertyInfo2.y.at(frameIndex - 1);
-			auto temperature = preForwardPropertyInfo2.targetTemperatureValue;
-			auto time = preForwardPropertyInfo2.preheatingTimeValue;
+			double temperature = preForwardPropertyInfo2.x.at(frameIndex - 1);
+			double time = preForwardPropertyInfo2.y.at(frameIndex - 1);
+			//auto temperature = preForwardPropertyInfo2.targetTemperatureValue;
+			//auto time = preForwardPropertyInfo2.preheatingTimeValue;
 			QString titleStr = QString("弹体预热时间: %1s\n弹体目标温度: %2 ℃")
 				.arg(time, 0, 'f', 0)
 				.arg(temperature, 0, 'f', 0);
