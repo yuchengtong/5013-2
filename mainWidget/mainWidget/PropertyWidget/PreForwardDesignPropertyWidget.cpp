@@ -607,6 +607,7 @@ void PreForwardDesignPropertyWidget::preForwardCalculate()
 				preForwardPropertyInfo.isChecked = true;
 				preForwardPropertyInfo.preheatingTimeValue = m_preheatingTimeValue.toDouble();
 				ins->SetPreForwardPropertyInfo(preForwardPropertyInfo);
+				importModelWidget->HideImportedModel();
 
 				// 连接动画帧变化信号（使用UniqueConnection防止重复连接）
 				auto toolsAnimationWidget = importModelWidget->GetToolsAnimationWidget();
@@ -675,6 +676,7 @@ void PreForwardDesignPropertyWidget::preForwardCalculate()
 				auto occView = importModelWidget->GetOccView();
 				Handle(AIS_InteractiveContext) context = occView->getContext();
 				context->EraseAll(true);
+				importModelWidget->RedisplayOven();
 
 				logWidget->PrintInfo("热环境弹体预热工程分析正向设计计算取消", true);
 			}

@@ -4,7 +4,11 @@
 #include <AIS_ColorScale.hxx>
 #include <STEPControl_Reader.hxx>
 #include <Prs3d_LineAspect.hxx>
+#include <BinTools.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepTools.hxx>
 #include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRep_Builder.hxx>
@@ -12,6 +16,7 @@
 #include <StlAPI_Reader.hxx>
 #include <RWStl.hxx>
 #include <Quantity_ColorRGBA.hxx>
+#include <Graphic3d_NameOfMaterial.hxx>
 #include <Quantity_NameOfColor.hxx>
 #include <MeshVS_Mesh.hxx>
 #include <MeshVS_Drawer.hxx>
@@ -25,6 +30,7 @@
 #include <QTabWidget>
 #include <QGridLayout>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QCoreApplication>
 #include <QTimer>
@@ -299,8 +305,18 @@ void GFImportModelWidget::initConnections()
 static void ApplyOvenAppearance(const Handle(AIS_Shape)& presentation)
 {
 	presentation->SetDisplayMode(AIS_Shaded);
-	presentation->SetColor(Quantity_Color(0.72, 0.68, 0.62, Quantity_TOC_RGB));
-	presentation->SetTransparency(0.75);
+	// Brushed aluminium keeps panel shading. The old light color plus 0.75
+	// transparency washed the whole chamber out to white.
+	presentation->SetMaterial(Graphic3d_NOM_ALUMINIUM);
+	presentation->SetColor(Quantity_Color(0.48, 0.50, 0.53, Quantity_TOC_RGB));
+	presentation->SetTransparency(0.9);
+	Handle(Prs3d_Drawer) drawer = presentation->Attributes();
+	// A cached mesh is already fine enough. Re-tessellating here repeats the slow part of startup.
+	if (BRepTools::Triangulation(presentation->Shape(), RealLast()))
+		drawer->SetAutoTriangulation(Standard_False);
+	drawer->SetFaceBoundaryDraw(true);
+	drawer->SetFaceBoundaryAspect(new Prs3d_LineAspect(
+		Quantity_Color(0.22, 0.24, 0.26, Quantity_TOC_RGB), Aspect_TOL_SOLID, 1.0));
 }
 
 static void ShowOven(const Handle(AIS_InteractiveContext)& context, const Handle(AIS_Shape)& presentation, const Standard_Boolean updateViewer)
@@ -309,6 +325,172 @@ static void ShowOven(const Handle(AIS_InteractiveContext)& context, const Handle
 	// Selection mode -1 displays the oven without making it selectable or highlighted.
 	context->Display(presentation, AIS_Shaded, -1, updateViewer);
 	context->Deactivate(presentation);
+}
+
+QString GFImportModelWidget::LocateOvenStepFile()
+{
+	const QString rel = QStringLiteral("src/Oven.stp");
+	const QString appDir = QCoreApplication::applicationDirPath();
+	QStringList candidates;
+	candidates << QDir::current().filePath(rel);
+	candidates << QDir(appDir).filePath(rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/mainWidget/") + rel);
+	candidates << QDir(appDir).filePath(QStringLiteral("../../../mainWidget/mainWidget/") + rel);
+
+	for (const QString& p : candidates) {
+		if (QFileInfo::exists(p))
+			return QFileInfo(p).absoluteFilePath();
+	}
+	return QString();
+}
+
+static QString OvenCachePath(const QString& stepPath)
+{
+	return QFileInfo(stepPath).dir().filePath(QStringLiteral("Oven.brep"));
+}
+
+static bool OvenCacheIsFresh(const QString& stepPath, const QString& cachePath)
+{
+	const QFileInfo stepInfo(stepPath);
+	const QFileInfo cacheInfo(cachePath);
+	return cacheInfo.exists()
+		&& cacheInfo.size() > 1024
+		&& cacheInfo.lastModified() >= stepInfo.lastModified();
+}
+
+static void EnsureOvenMesh(const TopoDS_Shape& shape)
+{
+	if (shape.IsNull() || BRepTools::Triangulation(shape, RealLast()))
+		return;
+
+	Bnd_Box box;
+	BRepBndLib::Add(shape, box, Standard_False);
+	if (box.IsVoid())
+		return;
+
+	Standard_Real xmin = 0, ymin = 0, zmin = 0, xmax = 0, ymax = 0, zmax = 0;
+	box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+	Standard_Real maxComp = xmax - xmin;
+	if (ymax - ymin > maxComp)
+		maxComp = ymax - ymin;
+	if (zmax - zmin > maxComp)
+		maxComp = zmax - zmin;
+
+	// Same relative deflection StdPrs uses (0.001 * max dimension * 4), so the saved mesh is reused.
+	Standard_Real deflection = maxComp * 0.001 * 4.0;
+	if (deflection < 1.0e-7)
+		deflection = 1.0e-7;
+
+	BRepMesh_IncrementalMesh mesher(shape, deflection, Standard_False, 0.5, Standard_True);
+	(void)mesher;
+}
+
+static bool WriteOvenCache(const QString& cachePath, const TopoDS_Shape& shape)
+{
+	const QString tempPath = cachePath + QStringLiteral(".tmp");
+	QFile::remove(tempPath);
+	const QByteArray tempUtf8 = tempPath.toUtf8();
+	if (!BinTools::Write(shape, tempUtf8.constData())) {
+		QFile::remove(tempPath);
+		return false;
+	}
+
+	QFile::remove(cachePath);
+	if (!QFile::rename(tempPath, cachePath)) {
+		QFile::remove(tempPath);
+		return false;
+	}
+	return true;
+}
+
+bool GFImportModelWidget::ReadOvenShape(const QString& path, TopoDS_Shape& shape, QString& error, std::atomic<int>* phase)
+{
+	shape.Nullify();
+	if (phase)
+		phase->store(1);
+
+	const QString cachePath = OvenCachePath(path);
+	if (OvenCacheIsFresh(path, cachePath)) {
+		if (phase)
+			phase->store(2);
+		bool cacheOk = false;
+		try {
+			const QByteArray cacheUtf8 = cachePath.toUtf8();
+			cacheOk = BinTools::Read(shape, cacheUtf8.constData()) && !shape.IsNull();
+		}
+		catch (...) {
+			cacheOk = false;
+			shape.Nullify();
+		}
+		if (cacheOk) {
+			try {
+				if (!BRepTools::Triangulation(shape, RealLast())) {
+					EnsureOvenMesh(shape);
+					if (BRepTools::Triangulation(shape, RealLast()))
+						WriteOvenCache(cachePath, shape);
+				}
+			}
+			catch (...) {
+			}
+			return true;
+		}
+		shape.Nullify();
+		QFile::remove(cachePath);
+	}
+
+	STEPControl_Reader reader;
+	const QByteArray utf8Bytes = path.toUtf8();
+	if (reader.ReadFile(utf8Bytes.constData()) != IFSelect_RetDone) {
+		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u8bfb\u53d6\u5931\u8d25");
+		return false;
+	}
+
+	if (phase)
+		phase->store(2);
+	if (reader.TransferRoots() <= 0) {
+		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u8f6c\u6362\u5931\u8d25");
+		return false;
+	}
+
+	shape = reader.OneShape();
+	if (shape.IsNull()) {
+		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u4e3a\u7a7a");
+		return false;
+	}
+
+	try {
+		EnsureOvenMesh(shape);
+		WriteOvenCache(cachePath, shape);
+	}
+	catch (...) {
+	}
+	return true;
+}
+
+void GFImportModelWidget::SetOvenShape(const TopoDS_Shape& shape)
+{
+	m_ovenShape = shape;
+}
+
+void GFImportModelWidget::displayLoadedOven()
+{
+	Handle(AIS_InteractiveContext) context = m_OccView->getContext();
+	if (context.IsNull() || m_ovenShape.IsNull())
+		return;
+
+	if (!m_ovenPresentation.IsNull())
+		context->Remove(m_ovenPresentation, Standard_False);
+
+	m_ovenPresentation = new AIS_Shape(m_ovenShape);
+	ShowOven(context, m_ovenPresentation, Standard_True);
+	m_OccView->fitAll();
+
+	if (m_LogWidget)
+		m_LogWidget->PrintInfo(QStringLiteral("软件初始化"), true);
 }
 
 void GFImportModelWidget::LoadOvenModel()
@@ -322,62 +504,23 @@ void GFImportModelWidget::LoadOvenModel()
 		return;
 	}
 
-	const QString rel = QStringLiteral("src/Oven.stp");
-	const QString appDir = QCoreApplication::applicationDirPath();
-	QStringList candidates;
-	candidates << QDir::current().filePath(rel);
-	candidates << QDir(appDir).filePath(rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../") + rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../../") + rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/") + rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../mainWidget/") + rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../../mainWidget/mainWidget/") + rel);
-	candidates << QDir(appDir).filePath(QStringLiteral("../../../mainWidget/mainWidget/") + rel);
+	if (m_ovenShape.IsNull()) {
+		const QString stepPath = LocateOvenStepFile();
+		if (stepPath.isEmpty()) {
+			if (m_LogWidget)
+				m_LogWidget->PrintInfo(QStringLiteral("Oven.stp not found"), false);
+			return;
+		}
 
-	QString stepPath;
-	for (const QString& p : candidates) {
-		if (QFileInfo::exists(p)) {
-			stepPath = QFileInfo(p).absoluteFilePath();
-			break;
+		QString error;
+		if (!ReadOvenShape(stepPath, m_ovenShape, error, nullptr)) {
+			if (m_LogWidget)
+				m_LogWidget->PrintInfo(error, false);
+			return;
 		}
 	}
 
-	if (stepPath.isEmpty()) {
-		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp not found"), false);
-		return;
-	}
-
-	STEPControl_Reader reader;
-	QByteArray utf8Bytes = stepPath.toUtf8();
-	if (reader.ReadFile(utf8Bytes.constData()) != IFSelect_RetDone) {
-		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp read failed"), false);
-		return;
-	}
-	if (reader.TransferRoots() <= 0) {
-		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp transfer failed"), false);
-		return;
-	}
-
-	m_ovenShape = reader.OneShape();
-	if (m_ovenShape.IsNull()) {
-		if (m_LogWidget)
-			m_LogWidget->PrintInfo(QStringLiteral("Oven.stp shape is empty"), false);
-		return;
-	}
-
-	Handle(AIS_InteractiveContext) context = m_OccView->getContext();
-	if (!m_ovenPresentation.IsNull())
-		context->Remove(m_ovenPresentation, Standard_False);
-
-	m_ovenPresentation = new AIS_Shape(m_ovenShape);
-	ShowOven(context, m_ovenPresentation, Standard_True);
-	m_OccView->fitAll();
-
-	if (m_LogWidget)
-		m_LogWidget->PrintInfo(QStringLiteral("Oven.stp loaded"), true);
+	displayLoadedOven();
 }
 
 void GFImportModelWidget::RedisplayOven()
@@ -392,6 +535,27 @@ void GFImportModelWidget::RedisplayOven()
 	if (m_ovenPresentation.IsNull())
 		m_ovenPresentation = new AIS_Shape(m_ovenShape);
 	ShowOven(context, m_ovenPresentation, Standard_True);
+}
+
+void GFImportModelWidget::HideImportedModel()
+{
+	if (!m_OccView)
+		return;
+
+	Handle(AIS_InteractiveContext) context = m_OccView->getContext();
+	if (context.IsNull())
+		return;
+
+	AIS_ListOfInteractive displayed;
+	context->DisplayedObjects(displayed);
+	for (AIS_ListIteratorOfListOfInteractive it(displayed); it.More(); it.Next())
+	{
+		Handle(AIS_Shape) shape = Handle(AIS_Shape)::DownCast(it.Value());
+		if (shape.IsNull() || shape == m_ovenPresentation)
+			continue;
+		context->Erase(shape, Standard_False);
+	}
+	context->UpdateCurrentViewer();
 }
 
 // ============================================================
@@ -462,7 +626,8 @@ void GFImportModelWidget::displayMeshEdges(OccView* occView)
 
 	Handle(AIS_Shape) aisCompound = new AIS_Shape(compound);
 	context->EraseAll(true);
-	context->Display(aisCompound, Standard_True);
+	context->Display(aisCompound, Standard_False);
+	RedisplayOven();
 }
 
 // ============================================================
@@ -494,6 +659,7 @@ bool GFImportModelWidget::displayPreForwardDesignResult(OccView* occView)
 	}
 
 	context->EraseAll(true);
+	RedisplayOven();
 
 	std::vector<double> nodeValues;
 	APISetNodeValue::SetPreForwardDesignResult(occView, nodeValues, toolsAnimationWidget->GetCurrentFrameIndex());
@@ -536,6 +702,7 @@ bool GFImportModelWidget::displayInForwardDesignResult(OccView* occView)
 	}
 
 	context->EraseAll(true);
+	RedisplayOven();
 
 	std::vector<double> nodeValues;
 	APISetNodeValue::SetInForwardDesignResult(occView, nodeValues, toolsAnimationWidget->GetCurrentFrameIndex());

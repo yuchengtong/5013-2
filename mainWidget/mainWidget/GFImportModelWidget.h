@@ -33,6 +33,8 @@
 #include "InForwardTimeValveWid.h"
 #include "InForwardMassTimeWid.h"
 
+#include <atomic>
+
 class GFImportModelWidget : public QWidget
 {
 	Q_OBJECT
@@ -74,10 +76,16 @@ public:
 	InForwardTimeVacuumWid* GetInForwardTimeVacuumWid() const { return m_InForwardTimeVacuumWid; }
 	InForwardMassTimeWid* GetInForwardMassTimeWid()const {return m_InForwardMassTimeWid;}
 
-	// Load src/Oven.stp at startup (transparency 0.75)
+	// Load src/Oven.stp at startup. A sibling Oven.brep cache is reused when it is newer than the STEP file.
+	static QString LocateOvenStepFile();
+	// phase: 1 reading STEP, 2 transferring or reading the binary cache
+	static bool ReadOvenShape(const QString& path, TopoDS_Shape& shape, QString& error, std::atomic<int>* phase = nullptr);
+	void SetOvenShape(const TopoDS_Shape& shape);
 	void LoadOvenModel();
 	// Re-display oven after EraseAll (e.g. model import)
 	void RedisplayOven();
+	// Hide imported solid shapes. The oven, mesh result, and color scale stay.
+	void HideImportedModel();
 	const TopoDS_Shape& GetOvenShape() const { return m_ovenShape; }
 	Handle(AIS_Shape) GetOvenPresentation() const { return m_ovenPresentation; }
 
@@ -88,6 +96,7 @@ private:
 	void initLayout();
 	void initPropertyWidgets();
 	void initConnections();
+	void displayLoadedOven();
 
 	// 模型显示辅助函数
 	void displayModelShape(OccView* occView);

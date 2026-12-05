@@ -167,8 +167,7 @@ void OccView::init()
         myView->Redraw();
 
         //SetCameraRotationState(false);
-        myView->SetProj(V3d_Zneg);
-        myView->SetTwist(-M_PI / 2.0);
+        applyHomeOrientation();
 
 
         update();
@@ -208,10 +207,21 @@ void OccView::fitAll(void)
     }
 }
 
+void OccView::applyHomeOrientation(void)
+{
+    if (myView.IsNull())
+        return;
+
+    // X down, Y right, Z toward the viewer.
+    myView->SetProj(V3d_Zpos);
+    myView->SetTwist(M_PI / 2.0);
+    myView->SetViewOrientationDefault();
+}
+
 void OccView::reset(void)
 {
     if (!myView.IsNull()) {
-        myView->Reset();
+        applyHomeOrientation();
         myView->FitAll();
         myView->ZFitAll();
         myView->Redraw();
@@ -284,8 +294,13 @@ void OccView::onMButtonDown(const int /*theFlags*/, const QPoint thePoint)
     }
 }
 
-void OccView::onRButtonDown(const int /*theFlags*/, const QPoint /*thePoint*/)
+void OccView::onRButtonDown(const int theFlags, const QPoint thePoint)
 {
+	// Middle + right starts a pan. Reset the anchor so the first move does not jump.
+	if (theFlags & Qt::MidButton) {
+		myXmax = thePoint.x();
+		myYmax = thePoint.y();
+	}
 }
 
 void OccView::onMouseWheel(const int /*theFlags*/, const int theDelta, const QPoint thePoint)
@@ -333,13 +348,24 @@ void OccView::onMButtonUp(const int /*theFlags*/, const QPoint thePoint)
         panByMiddleButton(thePoint);
 }
 
-void OccView::onRButtonUp(const int /*theFlags*/, const QPoint thePoint)
+void OccView::onRButtonUp(const int theFlags, const QPoint thePoint)
 {
+    if (theFlags & Qt::MidButton)
+        return;
     popup(thePoint.x(), thePoint.y());
 }
 
 void OccView::onMouseMove(const int theFlags, const QPoint thePoint)
 {
+    if ((theFlags & Qt::MidButton) && (theFlags & Qt::RightButton)) {
+        if (!myView.IsNull()) {
+            myView->Pan(thePoint.x() - myXmax, myYmax - thePoint.y());
+            myXmax = thePoint.x();
+            myYmax = thePoint.y();
+        }
+        return;
+    }
+
     if (theFlags & Qt::LeftButton) {
         drawRubberBand(myXmin, myYmin, thePoint.x(), thePoint.y());
         dragEvent(thePoint.x(), thePoint.y());

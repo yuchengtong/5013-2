@@ -1470,7 +1470,8 @@ void InForwardDesignPropertyWidget::inForwardCalculate()
 				[=](bool success, const QString& msg) mutable {
 					if (success)
 					{
-						int maxFrame = msg.toInt();		
+						int maxFrame = msg.toInt();
+						gfParent->HideImportedModel();
 						// 连接动画帧变化信号（使用UniqueConnection防止重复连接）
 						auto toolsAnimationWidget = gfParent->GetToolsAnimationWidget();
 						connect(toolsAnimationWidget, &ToolsAnimationWidget::animationFrameChanged, this,
@@ -1544,6 +1545,7 @@ void InForwardDesignPropertyWidget::inForwardCalculate()
 						auto occView = gfParent->GetOccView();
 						Handle(AIS_InteractiveContext) context = occView->getContext();
 						context->EraseAll(true);
+						gfParent->RedisplayOven();
 					}
 
 					// 清理资源

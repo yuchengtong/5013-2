@@ -138,12 +138,11 @@ void SoftwareSelectionWidget::bindConnect()
 		w->show();
 		});
 
-	// 流体仿真平台
+	// 流体仿真平台：先显示烘箱加载进度，到 100% 后再打开主界面
 	connect(m_pCustomBtn, &QPushButton::clicked, this, [this]() {
 		m_pCustomBtn->setEnabled(false);
 
-		mainWidget* w = new mainWidget();
-		w->showMaximized();
+		mainWidget* w = mainWidget::createWithOvenProgress(this);
 		w->setAttribute(Qt::WA_DeleteOnClose);
 
 		connect(w, &QObject::destroyed, m_pCustomBtn, [this]() {

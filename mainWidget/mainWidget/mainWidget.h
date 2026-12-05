@@ -15,6 +15,7 @@
 #include "GFImportModelWidget.h"
 #include "DatabaseWidget.h"
 
+class QProgressDialog;
 
 class mainWidget : public QMainWindow
 {
@@ -22,6 +23,9 @@ class mainWidget : public QMainWindow
 public:
 	mainWidget(QWidget* parent = nullptr);
 	~mainWidget();
+
+	// Progress dialog first. The window is shown only after the oven reaches 100%.
+	static mainWidget* createWithOvenProgress(QWidget* host);
 
 private:
 	void init();
@@ -56,6 +60,9 @@ protected:
 
 private:
 	void loadOvenModel();
+	void startOvenLoad(QProgressDialog* progress);
+	void failOvenLoad(QProgressDialog* progress, const QString& error);
+	void revealAfterOvenDisplayed(QProgressDialog* progress, void* state, int ticks);
 	bool m_ovenLoaded = false;
 
 private:

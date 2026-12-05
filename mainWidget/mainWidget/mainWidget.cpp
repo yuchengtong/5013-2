@@ -25,6 +25,11 @@
 #include <QMenuBar>
 #include <QToolBar>
 #include <QShowEvent>
+#include <QProgressDialog>
+#include <QThread>
+#include <QApplication>
+#include <atomic>
+#include <Standard_Failure.hxx>
 #include "xlsxdocument.h"
 
 #include <AIS_Shape.hxx>
@@ -55,6 +60,167 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <TopoDS.hxx>
 #include <BRep_Tool.hxx>
+
+namespace {
+
+struct OvenLoadState
+{
+	std::atomic<int> phase{ 0 };
+	int shown = 0;
+	TopoDS_Shape shape;
+	QString error;
+};
+
+void configureOvenProgress(QProgressDialog* progress)
+{
+	progress->setWindowTitle(QStringLiteral("\u8f6f\u4ef6\u6b63\u5728\u542f\u52a8"));
+	progress->setLabelText(QStringLiteral("\u8f6f\u4ef6\u6b63\u5728\u542f\u52a8..."));
+	progress->setCancelButton(nullptr);
+	progress->setRange(0, 100);
+	progress->setValue(2);
+	progress->setMinimumDuration(0);
+	progress->setWindowModality(Qt::ApplicationModal);
+	progress->setAutoClose(false);
+	progress->setAutoReset(false);
+	progress->setFixedSize(480, 140);
+	progress->setWindowFlag(Qt::WindowCloseButtonHint, false);
+}
+
+}
+
+mainWidget* mainWidget::createWithOvenProgress(QWidget* host)
+{
+	auto* progress = new QProgressDialog(host);
+	configureOvenProgress(progress);
+	progress->show();
+	QApplication::processEvents();
+
+	auto* window = new mainWidget();
+	window->startOvenLoad(progress);
+	return window;
+}
+
+void mainWidget::startOvenLoad(QProgressDialog* progress)
+{
+	const QString stepPath = GFImportModelWidget::LocateOvenStepFile();
+	if (stepPath.isEmpty()) {
+		failOvenLoad(progress, QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u672a\u627e\u5230\u6a21\u578b\u6587\u4ef6"));
+		return;
+	}
+
+	progress->setValue(6);
+	progress->setLabelText(QStringLiteral("\u8f6f\u4ef6\u6b63\u5728\u542f\u52a8..."));
+	QApplication::processEvents();
+
+	auto* state = new OvenLoadState();
+	auto* thread = QThread::create([state, stepPath]() {
+		try {
+			QString error;
+			TopoDS_Shape shape;
+			const bool ok = GFImportModelWidget::ReadOvenShape(stepPath, shape, error, &state->phase);
+			if (!ok)
+				state->error = error;
+			else
+				state->shape = shape;
+		}
+		catch (const Standard_Failure& failure) {
+			state->error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25: %1").arg(failure.GetMessageString());
+		}
+		catch (...) {
+			state->error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25");
+		}
+		state->phase.store(3);
+	});
+
+	auto* timer = new QTimer(progress);
+	connect(timer, &QTimer::timeout, this, [progress, state]() {
+		const int phase = state->phase.load();
+		const int cap = (phase <= 1) ? 68 : 96;
+		if (state->shown < cap) {
+			const int gap = cap - state->shown;
+			state->shown += qMax(1, gap / 18);
+			if (state->shown >= cap)
+				state->shown = cap - 1;
+			progress->setValue(state->shown);
+		}
+	});
+	timer->start(100);
+
+	connect(thread, &QThread::finished, this, [this, progress, state, timer, thread]() {
+		if (progress->property("ovenHandled").toBool())
+			return;
+		progress->setProperty("ovenHandled", true);
+		timer->stop();
+		timer->deleteLater();
+		thread->deleteLater();
+
+		if (!state->error.isEmpty() || state->shape.IsNull()) {
+			const QString error = state->error.isEmpty()
+				? QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25")
+				: state->error;
+			delete state;
+			failOvenLoad(progress, error);
+			return;
+		}
+
+		if (m_importModelWid)
+			m_importModelWid->SetOvenShape(state->shape);
+
+		progress->setValue(98);
+		progress->setLabelText(QStringLiteral("\u8f6f\u4ef6\u6b63\u5728\u542f\u52a8..."));
+		QApplication::processEvents();
+
+		setWindowOpacity(0);
+		showMaximized();
+		QApplication::processEvents();
+
+		revealAfterOvenDisplayed(progress, state, 0);
+	});
+
+	thread->start();
+}
+
+void mainWidget::failOvenLoad(QProgressDialog* progress, const QString& error)
+{
+	progress->setLabelText(error);
+	progress->setCancelButtonText(QStringLiteral("\u5173\u95ed"));
+	progress->setWindowFlag(Qt::WindowCloseButtonHint, true);
+	connect(progress, &QProgressDialog::canceled, this, [this, progress]() {
+		progress->deleteLater();
+		deleteLater();
+	});
+}
+
+void mainWidget::revealAfterOvenDisplayed(QProgressDialog* progress, void* statePtr, int ticks)
+{
+	auto* state = static_cast<OvenLoadState*>(statePtr);
+	const bool displayed = m_importModelWid && !m_importModelWid->GetOvenPresentation().IsNull();
+	if (!displayed && ticks < 200) {
+		QTimer::singleShot(50, this, [this, progress, state, ticks]() {
+			revealAfterOvenDisplayed(progress, state, ticks + 1);
+		});
+		return;
+	}
+
+	if (!displayed) {
+		delete state;
+		setWindowOpacity(1);
+		hide();
+		failOvenLoad(progress, QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25"));
+		return;
+	}
+
+	progress->setValue(100);
+	progress->setLabelText(QStringLiteral("\u542f\u52a8\u5b8c\u6210"));
+	QApplication::processEvents();
+
+	QTimer::singleShot(450, this, [this, progress, state]() {
+		setWindowOpacity(1);
+		progress->close();
+		progress->deleteLater();
+		delete state;
+	});
+}
 
 mainWidget::mainWidget(QWidget* parent)
 	: QMainWindow(parent)
@@ -597,13 +763,7 @@ void mainWidget::bindConnect()
 			connect(m_rotateBtn, &QPushButton::clicked, occView, &OccView::rotate);
 			connect(m_zoomBtn, &QPushButton::clicked, occView, &OccView::zoom);
 			connect(m_fitAllBtn, &QPushButton::clicked, occView, &OccView::fitAll);
-			connect(m_resetBtn, &QPushButton::clicked, [occView]() {
-				Handle(AIS_InteractiveContext) context = occView->getContext();
-				auto view = occView->getView();
-				view->SetProj(V3d_Zneg);
-				view->SetTwist(-M_PI / 2.0);
-				occView->fitAll();
-				});
+			connect(m_resetBtn, &QPushButton::clicked, occView, &OccView::reset);
 		}
 	}
 

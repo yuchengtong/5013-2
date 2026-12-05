@@ -755,6 +755,7 @@ void GFTreeModelWidget::contextMenuEvent(QContextMenuEvent *event)
 					Handle(AIS_InteractiveContext) context = occView->getContext();
 					auto view = occView->getView();
 					context->EraseAll(true);
+					gfParent->RedisplayOven();
 
 					// 创建进度对话框
 					ProgressDialog* progressDialog = new ProgressDialog("网格划分", gfParent);
@@ -824,7 +825,8 @@ void GFTreeModelWidget::contextMenuEvent(QContextMenuEvent *event)
 									builder.Add(compound, edgeShape);
 								}
 								Handle(AIS_Shape) aisCompound = new AIS_Shape(compound);
-								context->Display(aisCompound, Standard_True);
+								context->Display(aisCompound, Standard_False);
+								gfParent->RedisplayOven();
 
 								updataIcon();
 

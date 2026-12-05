@@ -69,6 +69,7 @@ protected:
 
 protected:
     void init(void);
+    void applyHomeOrientation(void);
     void popup(const int x, const int y);
     void dragEvent(const int x, const int y);
     void inputEvent(const int x, const int y);
