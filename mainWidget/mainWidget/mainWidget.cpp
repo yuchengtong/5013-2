@@ -102,8 +102,8 @@ mainWidget* mainWidget::createWithOvenProgress(QWidget* host)
 
 void mainWidget::startOvenLoad(QProgressDialog* progress)
 {
-	const QString stepPath = GFImportModelWidget::LocateOvenStepFile();
-	if (stepPath.isEmpty()) {
+	const QString brepPath = GFImportModelWidget::LocateOvenStepFile();
+	if (brepPath.isEmpty()) {
 		failOvenLoad(progress, QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u672a\u627e\u5230\u6a21\u578b\u6587\u4ef6"));
 		return;
 	}
@@ -113,11 +113,11 @@ void mainWidget::startOvenLoad(QProgressDialog* progress)
 	QApplication::processEvents();
 
 	auto* state = new OvenLoadState();
-	auto* thread = QThread::create([state, stepPath]() {
+	auto* thread = QThread::create([state, brepPath]() {
 		try {
 			QString error;
 			TopoDS_Shape shape;
-			const bool ok = GFImportModelWidget::ReadOvenShape(stepPath, shape, error, &state->phase);
+			const bool ok = GFImportModelWidget::ReadOvenShape(brepPath, shape, error, &state->phase);
 			if (!ok)
 				state->error = error;
 			else

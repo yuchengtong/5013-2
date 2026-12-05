@@ -76,9 +76,9 @@ public:
 	InForwardTimeVacuumWid* GetInForwardTimeVacuumWid() const { return m_InForwardTimeVacuumWid; }
 	InForwardMassTimeWid* GetInForwardMassTimeWid()const {return m_InForwardMassTimeWid;}
 
-	// Load src/Oven.stp at startup. A sibling Oven.brep cache is reused when it is newer than the STEP file.
+	// Load src/Oven.brep at startup.
 	static QString LocateOvenStepFile();
-	// phase: 1 reading STEP, 2 transferring or reading the binary cache
+	// phase: 1 reading the binary shape, 2 meshing when the file has no triangulation
 	static bool ReadOvenShape(const QString& path, TopoDS_Shape& shape, QString& error, std::atomic<int>* phase = nullptr);
 	void SetOvenShape(const TopoDS_Shape& shape);
 	void LoadOvenModel();

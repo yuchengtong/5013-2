@@ -2,7 +2,6 @@
 
 #include <AIS_Shape.hxx>
 #include <AIS_ColorScale.hxx>
-#include <STEPControl_Reader.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <BinTools.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -329,7 +328,7 @@ static void ShowOven(const Handle(AIS_InteractiveContext)& context, const Handle
 
 QString GFImportModelWidget::LocateOvenStepFile()
 {
-	const QString rel = QStringLiteral("src/Oven.stp");
+	const QString rel = QStringLiteral("src/Oven.brep");
 	const QString appDir = QCoreApplication::applicationDirPath();
 	QStringList candidates;
 	candidates << QDir::current().filePath(rel);
@@ -346,20 +345,6 @@ QString GFImportModelWidget::LocateOvenStepFile()
 			return QFileInfo(p).absoluteFilePath();
 	}
 	return QString();
-}
-
-static QString OvenCachePath(const QString& stepPath)
-{
-	return QFileInfo(stepPath).dir().filePath(QStringLiteral("Oven.brep"));
-}
-
-static bool OvenCacheIsFresh(const QString& stepPath, const QString& cachePath)
-{
-	const QFileInfo stepInfo(stepPath);
-	const QFileInfo cacheInfo(cachePath);
-	return cacheInfo.exists()
-		&& cacheInfo.size() > 1024
-		&& cacheInfo.lastModified() >= stepInfo.lastModified();
 }
 
 static void EnsureOvenMesh(const TopoDS_Shape& shape)
@@ -413,58 +398,28 @@ bool GFImportModelWidget::ReadOvenShape(const QString& path, TopoDS_Shape& shape
 	if (phase)
 		phase->store(1);
 
-	const QString cachePath = OvenCachePath(path);
-	if (OvenCacheIsFresh(path, cachePath)) {
-		if (phase)
-			phase->store(2);
-		bool cacheOk = false;
-		try {
-			const QByteArray cacheUtf8 = cachePath.toUtf8();
-			cacheOk = BinTools::Read(shape, cacheUtf8.constData()) && !shape.IsNull();
-		}
-		catch (...) {
-			cacheOk = false;
-			shape.Nullify();
-		}
-		if (cacheOk) {
-			try {
-				if (!BRepTools::Triangulation(shape, RealLast())) {
-					EnsureOvenMesh(shape);
-					if (BRepTools::Triangulation(shape, RealLast()))
-						WriteOvenCache(cachePath, shape);
-				}
-			}
-			catch (...) {
-			}
-			return true;
-		}
-		shape.Nullify();
-		QFile::remove(cachePath);
+	bool ok = false;
+	try {
+		const QByteArray utf8Bytes = path.toUtf8();
+		ok = BinTools::Read(shape, utf8Bytes.constData()) && !shape.IsNull();
 	}
-
-	STEPControl_Reader reader;
-	const QByteArray utf8Bytes = path.toUtf8();
-	if (reader.ReadFile(utf8Bytes.constData()) != IFSelect_RetDone) {
+	catch (...) {
+		ok = false;
+		shape.Nullify();
+	}
+	if (!ok) {
 		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u8bfb\u53d6\u5931\u8d25");
 		return false;
 	}
 
 	if (phase)
 		phase->store(2);
-	if (reader.TransferRoots() <= 0) {
-		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u8f6c\u6362\u5931\u8d25");
-		return false;
-	}
-
-	shape = reader.OneShape();
-	if (shape.IsNull()) {
-		error = QStringLiteral("\u8f6f\u4ef6\u542f\u52a8\u5931\u8d25\uff1a\u6a21\u578b\u4e3a\u7a7a");
-		return false;
-	}
-
 	try {
-		EnsureOvenMesh(shape);
-		WriteOvenCache(cachePath, shape);
+		if (!BRepTools::Triangulation(shape, RealLast())) {
+			EnsureOvenMesh(shape);
+			if (BRepTools::Triangulation(shape, RealLast()))
+				WriteOvenCache(path, shape);
+		}
 	}
 	catch (...) {
 	}
@@ -508,7 +463,7 @@ void GFImportModelWidget::LoadOvenModel()
 		const QString stepPath = LocateOvenStepFile();
 		if (stepPath.isEmpty()) {
 			if (m_LogWidget)
-				m_LogWidget->PrintInfo(QStringLiteral("Oven.stp not found"), false);
+				m_LogWidget->PrintInfo(QStringLiteral("Oven.brep not found"), false);
 			return;
 		}
 
